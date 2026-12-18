@@ -70,3 +70,18 @@ export type PullRequestThread = {
   status: string;
   isDeleted: boolean;
 };
+
+export type AdoBuildsResponse = {
+  value: Build[];
+};
+
+export type Build = {
+  id: number;
+  buildNumber: string;
+  result: string;
+  finishTime: string;
+  sourceBranch: string;
+  definition: { id: number; name: string };
+  project: Project;
+  requestedFor?: CreatedBy;
+};
