@@ -1,8 +1,29 @@
 import { Action, ActionPanel, List, Icon, Color } from "@raycast/api";
-import { useCachedPromise, useFetch } from "@raycast/utils";
+import { useCachedPromise, withCache } from "@raycast/utils";
 import { preparedPersonalAccessToken, baseApiUrl } from "./preferences";
 import { AdoPrResponse, AdoPrThreadsResponse, PullRequest } from "./types";
 import { useMemo, useRef, useState } from "react";
+
+const fetchPullRequests = withCache(
+  async (url: string, requestHeaders: HeadersInit): Promise<AdoPrResponse> => {
+    const value: PullRequest[] = [];
+    // Page until an empty page: a short page isn't proof of the end if the server caps $top below what we asked.
+    for (;;) {
+      const response = await fetch(`${url}&$top=100&$skip=${value.length}`, { headers: requestHeaders });
+
+      if (!response.ok) {
+        throw new Error(`Azure DevOps returned ${response.status}`);
+      }
+
+      const page = (await response.json()) as AdoPrResponse;
+      if (page.value.length === 0) {
+        return { value };
+      }
+      value.push(...page.value);
+    }
+  },
+  { maxAge: 30_000 },
+);
 
 const getPullRequestIcon = (pullreq: PullRequest) => {
   if (pullreq.isDraft) {
@@ -43,9 +64,13 @@ export default () => {
     () => ({ Accept: "application/json", Authorization: `Basic ${preparedPersonalAccessToken()}` }),
     [],
   );
-  const { data, isLoading } = useFetch<AdoPrResponse>(`${baseApiUrl()}/_apis/git/pullrequests?api-version=6.0`, {
-    headers,
-  });
+  const { data, isLoading } = useCachedPromise(
+    fetchPullRequests,
+    [`${baseApiUrl()}/_apis/git/pullrequests?api-version=6.0`, headers],
+    { keepPreviousData: true },
+  );
+
+  const pullRequests = useMemo(() => data?.value ?? [], [data]);
 
   const [query, setQuery] = useState("");
   const abortable = useRef<AbortController | null>(null);
@@ -76,40 +101,38 @@ export default () => {
 
       return Object.fromEntries(entries);
     },
-    [data?.value ?? [], headers],
-    { initialData: {}, abortable },
+    [pullRequests, headers],
+    { initialData: {}, keepPreviousData: true, abortable },
   );
 
-  // Extract search type and term
+  // Only filter in JS for the `!type term` syntax; otherwise Raycast filters natively
   const searchMatch = query.match(/^!(id|title|repo|user)\s+(.+)/i);
   const searchType = searchMatch?.[1]?.toLowerCase();
-  const searchTerm = searchMatch?.[2]?.toLowerCase() ?? query;
+  const searchTerm = searchMatch?.[2]?.toLowerCase() ?? "";
 
-  const filteredPRs = data?.value
-    .filter((pullreq) => {
-      switch (searchType) {
-        case "id":
-          return pullreq.pullRequestId.toString().includes(searchTerm);
-        case "title":
-          return pullreq.title.toLowerCase().includes(searchTerm);
-        case "repo":
-          return pullreq.repository.name.toLowerCase().includes(searchTerm);
-        case "user":
-          return pullreq.createdBy.displayName.toLowerCase().includes(searchTerm);
-        default:
-          return (
-            pullreq.pullRequestId.toString().includes(searchTerm) ||
-            pullreq.title.toLowerCase().includes(searchTerm) ||
-            pullreq.repository.name.toLowerCase().includes(searchTerm) ||
-            pullreq.createdBy.displayName.toLowerCase().includes(searchTerm)
-          );
-      }
-    })
-    .sort((left, right) => getPullRequestSortOrder(left) - getPullRequestSortOrder(right));
+  const sortedPRs = useMemo(
+    () => [...pullRequests].sort((left, right) => getPullRequestSortOrder(left) - getPullRequestSortOrder(right)),
+    [pullRequests],
+  );
+
+  const visiblePRs = searchType
+    ? sortedPRs.filter((pullreq) => {
+        switch (searchType) {
+          case "id":
+            return pullreq.pullRequestId.toString().includes(searchTerm);
+          case "title":
+            return pullreq.title.toLowerCase().includes(searchTerm);
+          case "repo":
+            return pullreq.repository.name.toLowerCase().includes(searchTerm);
+          default:
+            return pullreq.createdBy.displayName.toLowerCase().includes(searchTerm);
+        }
+      })
+    : sortedPRs;
 
   return (
-    <List isLoading={isLoading} onSearchTextChange={setQuery}>
-      {filteredPRs?.map((pullreq) => (
+    <List isLoading={isLoading} filtering={!searchType} onSearchTextChange={setQuery}>
+      {visiblePRs.map((pullreq) => (
         <List.Item
           icon={getPullRequestIcon(pullreq)}
           key={pullreq.pullRequestId}
@@ -124,11 +147,7 @@ export default () => {
               icon: { source: Icon.Person },
             },
           ]}
-          keywords={[
-            pullreq.createdBy.displayName.split(" ")[0],
-            pullreq.createdBy.displayName.split(" ")[1],
-            pullreq.repository.name,
-          ]}
+          keywords={[...pullreq.createdBy.displayName.split(" "), pullreq.repository.name]}
           actions={
             <ActionPanel>
               <Action.OpenInBrowser title="Open in Browser" url={getPullRequestUrl(pullreq)} />

@@ -1,14 +1,31 @@
 import { Action, ActionPanel, List, Icon } from "@raycast/api";
-import { useFetch } from "@raycast/utils";
+import { useCachedPromise, withCache } from "@raycast/utils";
 import { preparedPersonalAccessToken, baseApiUrl } from "./preferences";
 import { AdoGitrepostitoriesResponse } from "./types";
+import { useMemo } from "react";
+
+const fetchRepositories = withCache(
+  async (url: string, headers: HeadersInit) => {
+    const response = await fetch(url, { headers });
+
+    if (!response.ok) {
+      throw new Error(`Azure DevOps returned ${response.status}`);
+    }
+
+    return (await response.json()) as AdoGitrepostitoriesResponse;
+  },
+  { maxAge: 60_000 },
+);
 
 export default () => {
-  const { data, isLoading } = useFetch<AdoGitrepostitoriesResponse>(
-    `${baseApiUrl()}/_apis/git/repositories?api-version=1.0`,
-    {
-      headers: { Accept: "application/json", Authorization: `Basic ${preparedPersonalAccessToken()}` },
-    },
+  const headers = useMemo(
+    () => ({ Accept: "application/json", Authorization: `Basic ${preparedPersonalAccessToken()}` }),
+    [],
+  );
+  const { data, isLoading } = useCachedPromise(
+    fetchRepositories,
+    [`${baseApiUrl()}/_apis/git/repositories?api-version=1.0`, headers],
+    { keepPreviousData: true },
   );
 
   return (
