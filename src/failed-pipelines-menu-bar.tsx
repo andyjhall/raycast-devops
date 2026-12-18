@@ -63,22 +63,25 @@ export default function Command() {
       title={data.length ? String(data.length) : undefined}
       tooltip="Failed Azure DevOps pipelines"
     >
-      {error && <MenuBarExtra.Item title={`Error: ${error.message}`} />}
-      {!error && !isLoading && data.length === 0 && <MenuBarExtra.Item title="No failed pipelines" />}
-      {[...byProject].map(([projectName, builds]) => (
-        <MenuBarExtra.Section key={projectName} title={projectName}>
-          {builds.map((build) => (
-            <MenuBarExtra.Item
-              key={build.id}
-              icon={{ source: Icon.XMarkCircle, tintColor: Color.Red }}
-              title={`${build.definition.name} · ${build.sourceBranch.replace(/^refs\/heads\//, "")}`}
-              subtitle={`#${build.buildNumber}`}
-              tooltip={build.requestedFor?.displayName}
-              onAction={() => open(buildUrl(build))}
-            />
-          ))}
-        </MenuBarExtra.Section>
-      ))}
+      {/* Hide cached entries while refreshing so a stale (already fixed) pipeline can't be clicked; icon count stays. */}
+      {isLoading && <MenuBarExtra.Item title="Refreshing…" />}
+      {!isLoading && error && <MenuBarExtra.Item title={`Error: ${error.message}`} />}
+      {!isLoading && !error && data.length === 0 && <MenuBarExtra.Item title="No failed pipelines" />}
+      {!isLoading &&
+        [...byProject].map(([projectName, builds]) => (
+          <MenuBarExtra.Section key={projectName} title={projectName}>
+            {builds.map((build) => (
+              <MenuBarExtra.Item
+                key={build.id}
+                icon={{ source: Icon.XMarkCircle, tintColor: Color.Red }}
+                title={`${build.definition.name} · ${build.sourceBranch.replace(/^refs\/heads\//, "")}`}
+                subtitle={`#${build.buildNumber}`}
+                tooltip={build.requestedFor?.displayName}
+                onAction={() => open(buildUrl(build))}
+              />
+            ))}
+          </MenuBarExtra.Section>
+        ))}
     </MenuBarExtra>
   );
 }

@@ -33,7 +33,7 @@
       "title": "Failed Pipelines",
       "description": "Show recently failed Azure DevOps pipelines in the menu bar",
       "mode": "menu-bar",
-      "interval": "5m"
+      "interval": "1m"
     }
   ],
   "preferences": [
